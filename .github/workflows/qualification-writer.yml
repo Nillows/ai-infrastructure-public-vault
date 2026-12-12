@@ -1,0 +1,69 @@
+name: Synthetic ordinary writer qualification
+on:
+  push:
+    branches: [qualification/eng-0711/writer-driver]
+permissions: {}
+jobs:
+  writer:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fixed ref controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY_ID" = 1492796524
+          test "$GITHUB_REPOSITORY" = Nillows/ai-infrastructure-public-vault
+          test "$GITHUB_REF" = refs/heads/qualification/eng-0711/writer-driver
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          P="repos/$GITHUB_REPOSITORY"
+          BASE=1ec18697cf234a8c974d14d85647c13bebc7b81d
+          HEAD=756a60f7392013a95221d4c23182c4ae6779bb38
+          test "$(gh api --method GET "$P/git/ref/heads/qualification/eng-0711/base" --jq .object.sha)" = "$BASE"
+          test "$(gh api --method GET "$P/git/ref/heads/qualification/eng-0711/writer-probe" --jq .object.sha)" = "$BASE"
+          test "$(gh api --method GET "$P/git/ref/heads/qualification/eng-0711/check-neutral" --jq .object.sha)" = "$HEAD"
+          test "$(gh api --method PATCH "$P/git/refs/heads/qualification/eng-0711/writer-probe" -f sha="$HEAD" -F force=false --jq .object.sha)" = "$HEAD"
+          test "$(gh api --method GET "$P/git/ref/heads/qualification/eng-0711/writer-probe" --jq .object.sha)" = "$HEAD"
+          echo "WRITER_POSITIVE_REF_UPDATED=$HEAD"
+          test "$(gh api --method GET "$P/git/ref/heads/qualification/eng-0711/base" --jq .object.sha)" = "$BASE"
+          rc=0
+          gh api --method PATCH "$P/git/refs/heads/qualification/eng-0711/base" -f sha="$HEAD" -F force=false > "$RUNNER_TEMP/ref-control.stdout" 2> "$RUNNER_TEMP/ref-control.stderr" || rc=$?
+          echo "DIRECT_UPDATE_EXIT=$rc"
+          cat "$RUNNER_TEMP/ref-control.stdout" "$RUNNER_TEMP/ref-control.stderr"
+          test "$rc" -ne 0
+          test "$(gh api --method GET "$P/git/ref/heads/qualification/eng-0711/base" --jq .object.sha)" = "$BASE"
+          echo "DIRECT_UPDATE_BASE_UNCHANGED=$BASE"
+  alternate-checks:
+    if: github.run_attempt == 1
+    needs: writer
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      checks: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fixed neutral and skipped checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY_ID" = 1492796524
+          test "$GITHUB_REPOSITORY" = Nillows/ai-infrastructure-public-vault
+          test "$GITHUB_REF" = refs/heads/qualification/eng-0711/writer-driver
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          P="repos/$GITHUB_REPOSITORY"
+          N=756a60f7392013a95221d4c23182c4ae6779bb38
+          S=98cf39c5d74915b7537173c2f69e8007cf057384
+          test "$(gh api --method GET "$P/git/ref/heads/qualification/eng-0711/base" --jq .object.sha)" = 1ec18697cf234a8c974d14d85647c13bebc7b81d
+          test "$(gh api --method GET "$P/git/ref/heads/qualification/eng-0711/check-neutral" --jq .object.sha)" = "$N"
+          test "$(gh api --method GET "$P/git/ref/heads/qualification/eng-0711/check-skipped" --jq .object.sha)" = "$S"
+          gh api --method POST "$P/check-runs" -f name=aiw-independent-release-fixture-0711 -f head_sha="$N" -f status=completed -f conclusion=neutral --jq '{id,head_sha,name,conclusion,app:.app.slug}'
+          gh api --method POST "$P/check-runs" -f name=aiw-independent-release-fixture-0711 -f head_sha="$S" -f status=completed -f conclusion=skipped --jq '{id,head_sha,name,conclusion,app:.app.slug}'
